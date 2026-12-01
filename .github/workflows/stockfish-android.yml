@@ -29,11 +29,12 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/official-stockfish/Stockfish.git stockfish-src
 
-      - name: Install Android NDK r28b
+      - name: Install Android NDK r28c
         shell: bash
         run: |
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" "ndk;28.2.13676358"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "ndk;28.2.13676358"
           echo "ANDROID_NDK_BIN=${ANDROID_HOME}/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
 
       - name: Download Stockfish NNUE network
