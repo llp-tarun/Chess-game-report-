@@ -45,7 +45,6 @@ jobs:
         shell: bash
         run: |
           export PATH="$ANDROID_NDK_BIN:$PATH"
-          export LDFLAGS="-static -Wno-unused-command-line-argument"
           make clean
           make -j4 build ARCH=armv7-neon COMP=ndk
           make strip ARCH=armv7-neon COMP=ndk
