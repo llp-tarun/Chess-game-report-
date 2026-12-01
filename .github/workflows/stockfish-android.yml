@@ -1,0 +1,87 @@
+name: Build Stockfish for Android ARMv7 NEON
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/stockfish-android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-stockfish:
+    name: Compile Android 32-bit ARMv7 NEON PIE engine
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out Chess Review Lab
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git qemu-user binutils
+
+      - name: Check out official Stockfish source
+        run: |
+          git clone --depth 1 https://github.com/official-stockfish/Stockfish.git stockfish-src
+
+      - name: Install Android NDK r28b
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_BIN=${ANDROID_HOME}/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
+
+      - name: Download Stockfish NNUE network
+        working-directory: stockfish-src/src
+        run: make net
+
+      - name: Build Stockfish for Android ARMv7 NEON
+        working-directory: stockfish-src/src
+        shell: bash
+        run: |
+          export PATH="$ANDROID_NDK_BIN:$PATH"
+          export LDFLAGS="-static -Wno-unused-command-line-argument"
+          make clean
+          make -j4 build ARCH=armv7-neon COMP=ndk
+          make strip ARCH=armv7-neon COMP=ndk
+
+      - name: Verify Android PIE executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          ENGINE="stockfish-src/src/stockfish"
+          test -s "$ENGINE"
+          readelf -h "$ENGINE" | tee elf-header.txt
+          grep -Eq 'Class:[[:space:]]+ELF32' elf-header.txt
+          grep -Eq 'Type:[[:space:]]+DYN' elf-header.txt
+          grep -Eq 'Machine:[[:space:]]+ARM' elf-header.txt
+          readelf -A "$ENGINE" | tee elf-arm-attributes.txt
+          grep -qi 'NEON' elf-arm-attributes.txt
+          mkdir -p dist
+          cp "$ENGINE" dist/stockfish-android-armv7-neon
+          sha256sum dist/stockfish-android-armv7-neon > dist/SHA256SUMS.txt
+          cp elf-header.txt elf-arm-attributes.txt dist/
+          cat > dist/README.txt <<'EOF'
+          Chess Review Lab - Stockfish Android engine
+          
+          Target: Android armeabi-v7a / ARMv7 with NEON
+          Format: 32-bit Android PIE executable (ELF type DYN)
+          Source: https://github.com/official-stockfish/Stockfish
+          
+          Verify SHA256SUMS.txt before use. This artifact contains the engine
+          only; it is not an APK. Keep the executable in app-private storage
+          when integrating it into Chess Review Lab.
+          EOF
+
+      - name: Upload Stockfish engine artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stockfish-android-armv7-neon-pie
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
