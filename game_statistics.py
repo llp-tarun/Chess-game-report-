@@ -1,4 +1,29 @@
 """Move classification and aggregate game statistics."""
+
+import math
+
+def calculate_accuracy(rows):
+    losses = {"White": [], "Black": []}
+
+    for row in rows:
+        side = row["side"]
+        loss = max(0, float(row["loss"]))
+        losses[side].append(loss)
+
+    accuracy = {}
+
+    for side, values in losses.items():
+        if not values:
+            accuracy[side] = None
+            continue
+
+        # Exponential penalty for centipawn loss.
+        scores = [100 * math.exp(-loss / 100) for loss in values]
+        accuracy[side] = round(sum(scores) / len(scores), 1)
+
+    return accuracy
+
+
 CLASSES = ("Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder")
 
 def classify(loss_cp):
