@@ -25,7 +25,7 @@ def analyze_position_sequence(engine, start_board, moves, depth=10):
         loss = max(0, before_cp-after_cp)
         white_eval = score_to_cp(after["score"]) / 100.0
         evaluations.append(white_eval)
-        rows.append({"ply":ply,"san":san,"side":"White" if mover else "Black","best":best_san,"loss":loss,"classification":classify(loss),"evaluation":white_eval})
+        rows.append({"ply":ply,"san":san,"side":"White" if mover else "Black","best":best_san,"best_uci": best_move.uci() if best_move else None,"loss":loss,"classification":classify(loss),"evaluation":white_eval})
     final = engine.analyse(board, chess.engine.Limit(depth=12))
     pv = final.get("pv", [None])[0]
     return {"rows":rows,"evaluations":evaluations,"best_move":board.san(pv) if pv else "—","final_eval":score_to_cp(final["score"])/100.0}
