@@ -5,7 +5,8 @@ from kivy.properties import NumericProperty
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
-
+from kivy.graphics import Color, Line, Triangle, InstructionGroup
+import math
 BG = (0.045, 0.060, 0.078, 1)
 PANEL = (0.10, 0.13, 0.16, 1)
 LIGHT = (0.91, 0.87, 0.77, 1)
@@ -48,6 +49,10 @@ class ChessBoard(GridLayout):
         super().__init__(cols=8, rows=8, spacing=dp(1), size_hint=(1, None), **kwargs)
         self.app = app
         self.cells = []
+        self.best_move = None
+
+        self.arrow_group = InstructionGroup()
+        self.canvas.after.add(self.arrow_group)
         self.bind(width=self._fit_height)
         for row in range(8):
             for col in range(8):
@@ -61,6 +66,73 @@ class ChessBoard(GridLayout):
     def _fit_height(self, *_):
         self.height = self.width
 
+    def set_best_move(self, uci_move):
+        """Display Stockfish's recommended move as a green arrow."""
+        self.best_move = None
+    
+        if uci_move:
+            try:
+                self.best_move = chess.Move.from_uci(uci_move)
+            except ValueError:
+                self.best_move = None
+    
+        self._draw_best_move()
+    
+    
+    def _draw_best_move(self):
+        self.arrow_group.clear()
+    
+        if self.best_move is None:
+            return
+    
+        start = self.cells[
+            (7 - chess.square_rank(self.best_move.from_square)) * 8
+            + chess.square_file(self.best_move.from_square)
+        ]
+    
+        end = self.cells[
+            (7 - chess.square_rank(self.best_move.to_square)) * 8
+            + chess.square_file(self.best_move.to_square)
+        ]
+    
+        x1 = start.x + start.width / 2
+        y1 = start.y + start.height / 2
+        x2 = end.x + end.width / 2
+        y2 = end.y + end.height / 2
+    
+        dx = x2 - x1
+        dy = y2 - y1
+        length = math.hypot(dx, dy)
+    
+        if length == 0:
+            return
+    
+        ux = dx / length
+        uy = dy / length
+    
+        head_length = min(start.width * 0.28, length * 0.35)
+        head_width = head_length * 0.65
+    
+        base_x = x2 - ux * head_length
+        base_y = y2 - uy * head_length
+    
+        px = -uy * head_width
+        py = ux * head_width
+    
+        self.arrow_group.add(Color(0.15, 0.95, 0.30, 0.85))
+    
+        self.arrow_group.add(Line(
+            points=[x1, y1, base_x, base_y],
+            width=dp(4),
+            cap="round"
+        ))
+    
+        self.arrow_group.add(Triangle(points=[
+            x2, y2,
+            base_x + px, base_y + py,
+            base_x - px, base_y - py
+        ]))
+    
     def refresh(self):
         board = self.app.board
         targets = set()
@@ -81,3 +153,5 @@ class ChessBoard(GridLayout):
                 else:
                     cell.background_color = LIGHT if (row + col) % 2 == 0 else DARK
                 cell.set_piece(board.piece_at(square))
+        self._draw_best_move()
+                
