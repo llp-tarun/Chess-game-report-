@@ -15,12 +15,13 @@ from pathlib import Path
 import chess
 import chess.pgn
 import chess.engine
-
+from game_statistics import calculate_accuracy,summarize
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.core.image import Image as CoreImage
 from kivy.core.window import Window
 from kivy.metrics import dp
+from kivy.uix.filechooser import FileChooserListView
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
@@ -66,7 +67,7 @@ class ChessReviewApp(MDApp):
         self.analysis_rows = []
         self.eval_history = [0.0]
         self.analysis_running = False
-        self.engine_path = ""
+        self.engine_path = "/data/user/0/ru.iiec.pydroid3/app_HOME/stockfish/stockfish"
         self.piece_sheet_texture = None
         self._piece_textures = {}
 
@@ -91,7 +92,7 @@ class ChessReviewApp(MDApp):
         self.theme_cls.theme_style = "Dark"
         self.theme_cls.primary_palette = "Teal"
         Window.clearcolor = BG
-
+        
         scroll = ScrollView(do_scroll_x=False)
         root = GridLayout(cols=1, spacing=dp(7), padding=dp(9), size_hint_y=None)
         root.bind(minimum_height=root.setter("height"))
@@ -111,7 +112,22 @@ class ChessReviewApp(MDApp):
         self.board_widget = ChessBoard(self)
         board_holder.add_widget(self.board_widget)
         root.add_widget(board_holder)
+        self.move_review_label = Label(
+    text="[b]GAME REVIEW[/b]\nSelect Next to review moves.",
+    markup=True,
+    size_hint_y=None,
+    height=dp(115),
+    color=TEXT,
+    font_size="14sp",
+    halign="left",
+    valign="middle"
+)
 
+        self.move_review_label.bind(
+            size=lambda w, s: setattr(w, "text_size", s)
+        )
+        
+        root.add_widget(self.move_review_label)
         nav = GridLayout(cols=5, spacing=dp(4), size_hint_y=None, height=dp(42))
         for label, action in (("|◀", self.go_start), ("◀", self.previous_move),
                               ("▶", self.next_move), ("▶|", self.go_end),
@@ -139,19 +155,91 @@ class ChessReviewApp(MDApp):
         root.add_widget(self.graph)
 
         self.stats_label = Label(text="Game statistics: not analyzed yet", size_hint_y=None,
-                                 height=dp(60), color=MUTED, font_size="12sp",
+                                 height=dp(110), color=MUTED, font_size="12sp",markup=True,
                                  halign="left", valign="middle")
         self.stats_label.bind(size=lambda w, s: setattr(w, "text_size", s))
         root.add_widget(self.stats_label)
 
         actions = GridLayout(cols=3, spacing=dp(5), size_hint_y=None, height=dp(88))
-        for label, action in (("Analyze", self.analyze_game), ("Engine path", self.engine_dialog),
+        for label, action in (("Analyze", self.analyze_game), ("Choose Engine", self.choose_engine),
                               ("Move report", self.move_report), ("Copy PGN", self.copy_pgn),
                               ("Save PGN", self.save_pgn), ("Copy FEN", self.copy_fen)):
             actions.add_widget(make_button(label, action, 40))
         root.add_widget(actions)
         self.refresh()
         return scroll
+    
+    def move_report(self):
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.scrollview import ScrollView
+        from kivy.uix.label import Label
+        from kivy.uix.popup import Popup
+        from kivy.metrics import dp
+
+        scroll = ScrollView(do_scroll_x=False)
+
+        content = BoxLayout(
+        orientation="vertical",
+        spacing=dp(8),
+        padding=dp(10),
+        size_hint_y=None
+    )
+        content.bind(minimum_height=content.setter("height"))
+
+        if not self.analysis_rows:
+            content.add_widget(Label(
+                text="Analyze a game first to generate the move report.",
+            size_hint_y=None,
+            height=dp(55)
+        ))
+        else:
+            for row in self.analysis_rows:
+                card = BoxLayout(
+                orientation="vertical",
+                spacing=dp(5),
+                padding=dp(10),
+                size_hint_y=None
+            )
+                card.bind(minimum_height=card.setter("height"))
+
+                card.add_widget(Label(
+                text=f"Move {row['ply']} · {row['side']}",
+                size_hint_y=None,
+                height=dp(28),
+                halign="left"
+            ))
+
+                card.add_widget(Label(
+                text=f"{row['san']}  —  {row['classification']}",
+                size_hint_y=None,
+                height=dp(32),
+                halign="left"
+            ))
+
+                card.add_widget(Label(
+                text=f"Best move: {row['best']}   |   CPL: {row['loss']}",
+                size_hint_y=None,
+                height=dp(28),
+                halign="left"
+            ))
+
+                card.add_widget(Label(
+                text=f"Evaluation: {row['evaluation']:+.2f}",
+                size_hint_y=None,
+                height=dp(25),
+                halign="left"
+            ))
+
+                content.add_widget(card)
+
+        scroll.add_widget(content)
+
+        popup = Popup(
+        title="Game Move Report",
+        content=scroll,
+        size_hint=(0.95, 0.88)
+    )
+        popup.open()
 
     def refresh(self):
         if hasattr(self, "board_widget"):
@@ -180,13 +268,64 @@ class ChessReviewApp(MDApp):
 
     def _rebuild_to_index(self, index):
         self.index = max(0, min(index, len(self.moves)))
+    
         self.board = self.start_board.copy()
+    
         for move in self.moves[:self.index]:
             if move not in self.board.legal_moves:
                 break
             self.board.push(move)
+    
         self.selected_square = None
         self.refresh()
+        self.update_best_move_arrow()
+    
+        # Refresh the move review whenever you navigate
+        self.update_move_review()
+            
+    def update_move_review(self):
+        if not hasattr(self, "move_review_label"):
+            return
+    
+        if not self.analysis_rows:
+            self.move_review_label.text = "Run Analyze Game first."
+            return
+    
+        if self.index == 0:
+            self.move_review_label.text = (
+                "[b]GAME REVIEW[/b]\n"
+                "Starting position · Press Next to review."
+            )
+            return
+    
+        row_index = self.index - 1
+    
+        if row_index < 0 or row_index >= len(self.analysis_rows):
+            self.move_review_label.text = "No review available for this move."
+            return
+    
+        row = self.analysis_rows[row_index]
+    
+        colors = {
+            "Best": "70D69A",
+            "Excellent": "70D69A",
+            "Good": "9BCB83",
+            "Inaccuracy": "E8C45A",
+            "Mistake": "E99A50",
+            "Blunder": "E66B6B"
+        }
+    
+        classification = row["classification"]
+        color = colors.get(classification, "FFFFFF")
+    
+        self.move_review_label.text = (
+            f"[b]MOVE {row['ply']} · {row['side']}[/b]\n"
+            f"[size=22sp][color=#{color}][b]"
+            f"{classification.upper()}[/b][/color][/size]\n"
+            f"Played: {row['san']}    Best: {row['best']}\n"
+            f"Centipawn loss: {row['loss']} cp\n"
+            f"Evaluation: {row['evaluation']:+.2f}"
+        )
 
     def tap_square(self, square):
         if self.board.is_game_over():
@@ -254,6 +393,28 @@ class ChessReviewApp(MDApp):
             self.best_move_label.text = "Best move: —"
             self.stats_label.text = "Game statistics: not analyzed yet"
 
+    def update_best_move_arrow(self):
+        # No analysis available
+        if not self.analysis_rows:
+            self.board_widget.set_best_move(None)
+            return
+    
+        # Position zero is the starting position.
+        if self.index == 0:
+            self.board_widget.set_best_move(None)
+            return
+    
+        # The analysis row for the move just played.
+        row_index = self.index - 1
+    
+        if row_index >= len(self.analysis_rows):
+            self.board_widget.set_best_move(None)
+            return
+    
+        row = self.analysis_rows[row_index]
+    
+        # Show Stockfish's best move from BEFORE the played move.
+        self.board_widget.set_best_move(row.get("best_uci"))
     def new_game(self):
         self.start_board = chess.Board()
         self.moves = []
@@ -263,6 +424,62 @@ class ChessReviewApp(MDApp):
         self.selected_square = None
         self.refresh()
 
+    
+    def choose_engine(self):
+        layout = BoxLayout(
+            orientation="vertical",
+            spacing=dp(8),
+            padding=dp(8)
+        )
+    
+        chooser = FileChooserListView(
+            path="/storage/emulated/0",
+            filters=["*"],
+            dirselect=False,
+            multiselect=False
+        )
+    
+        layout.add_widget(chooser)
+    
+        buttons = BoxLayout(
+            size_hint_y=None,
+            height=dp(48),
+            spacing=dp(8)
+        )
+    
+        select_btn = Button(text="Select Engine")
+        cancel_btn = Button(text="Cancel")
+    
+        buttons.add_widget(select_btn)
+        buttons.add_widget(cancel_btn)
+        layout.add_widget(buttons)
+    
+        popup = Popup(
+            title="Select Stockfish Executable",
+            content=layout,
+            size_hint=(0.95, 0.9)
+        )
+    
+        def select_file(instance):
+            if not chooser.selection:
+                self.notify("Please select the Stockfish executable")
+                return
+    
+            engine_path = chooser.selection[0]
+    
+            if not os.path.isfile(engine_path):
+                self.notify("Please select a file, not a folder")
+                return
+    
+            self.engine_path = engine_path
+            self.notify("Stockfish path selected")
+            popup.dismiss()
+    
+        select_btn.bind(on_release=select_file)
+        cancel_btn.bind(on_release=popup.dismiss)
+    
+        popup.open()
+    
     def import_pgn(self):
         layout = BoxLayout(orientation="vertical", padding=dp(8), spacing=dp(6))
         editor = TextInput(hint_text="Paste a PGN game here…", multiline=True)
@@ -319,6 +536,7 @@ class ChessReviewApp(MDApp):
         row = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(6))
         layout.add_widget(row)
         popup = Popup(title="Stockfish engine path", content=layout, size_hint=(0.94, 0.36))
+        chooser = FileChooserListView(path=str(Path.home()), dirselect=False)
         def save():
             self.engine_path = field.text.strip()
             popup.dismiss()
@@ -326,10 +544,10 @@ class ChessReviewApp(MDApp):
         row.add_widget(make_button("Save", save, 42))
         row.add_widget(make_button("Cancel", popup.dismiss, 42))
         popup.open()
-
+        
     def find_engine(self):
         candidates = [self.engine_path, os.environ.get("STOCKFISH_EXECUTABLE"),
-                      shutil.which("stockfish"), "/usr/bin/stockfish", "/usr/games/stockfish"]
+shutil.which("stockfish"), "/usr/bin/stockfish", "/usr/games/stockfish"]
         for candidate in candidates:
             if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
                 return candidate
@@ -341,8 +559,7 @@ class ChessReviewApp(MDApp):
             return
         path = self.find_engine()
         if not path:
-            self.analysis_label.text = ("Stockfish not available. Add a runnable engine path. "
-                                        "The current phone needs an ARMv7 32-bit engine; the existing ARM64 binary will not run.")
+            self.analysis_label.text = ("Stockfish not available. Add a runnable engine path.")
             return
         self.analysis_running = True
         self.analysis_label.text = "Stockfish analyzing the game…"
@@ -364,40 +581,232 @@ class ChessReviewApp(MDApp):
                 except Exception: pass
         Clock.schedule_once(lambda _dt: self._analysis_complete(result), 0)
 
+    
     def _analysis_complete(self, result):
         self.analysis_running = False
+    
         if result.get("error"):
             self.analysis_label.text = "Analysis failed: " + result["error"]
             return
+    
         self.analysis_rows = result["rows"]
+        self.update_best_move_arrow()
+        self.update_move_review()
         self.eval_history = result["evaluations"]
         self.graph.set_values(self.eval_history)
+    
+        # Game statistics
         summary = summarize(self.analysis_rows)
         counts = summary["counts"]
+    
         avg_white = summary["averages"]["White"]
         avg_black = summary["averages"]["Black"]
-        self.analysis_label.text = (f"Analysis complete · {len(self.analysis_rows)} plies · "
-                                    f"Final evaluation {result['final_eval']:+.2f}")
-        self.best_move_label.text = f"Best move in final position: {result['best_move']}"
+    
+        # Calculate accuracy FIRST
+        accuracy = calculate_accuracy(self.analysis_rows)
+        accuracy_text = self.make_accuracy_text(accuracy)
+    
+        # Analysis information
+        self.analysis_label.text = (
+            f"Analysis complete · {len(self.analysis_rows)} plies · "
+            f"Final evaluation {result['final_eval']:+.2f}"
+        )
+    
+        self.best_move_label.text = (
+            f"Best move in final position: {result['best_move']}"
+        )
+    
+        # Display report
         self.stats_label.text = (
-            f"Best {counts['Best']} · Excellent {counts['Excellent']} · Good {counts['Good']}\n"
-            f"Inaccuracy {counts['Inaccuracy']} · Mistake {counts['Mistake']} · Blunder {counts['Blunder']}\n"
+            accuracy_text + "\n\n"
+            f"Best {counts['Best']} · Excellent {counts['Excellent']} · "
+            f"Good {counts['Good']}\n"
+            f"Inaccuracy {counts['Inaccuracy']} · "
+            f"Mistake {counts['Mistake']} · "
+            f"Blunder {counts['Blunder']}\n"
             f"Average CPL: White {avg_white:.1f} · Black {avg_black:.1f}"
         )
+    
         self.notify("Game analysis completed")
+    
+
+    def make_accuracy_text(self, accuracy):
+        white = accuracy.get("White")
+        black = accuracy.get("Black")
+
+        def format_score(value):
+            return "—" if value is None else f"{value:.1f}%"
+
+        return (
+        "[b]GAME ACCURACY[/b]\n"
+        f"[color=70D69A]WHITE[/color]       "
+        f"[b]{format_score(white)}[/b]\n"
+        f"[color=70B9E8]BLACK[/color]       "
+        f"[b]{format_score(black)}[/b]"
+    )
 
     def move_report(self):
         if not self.analysis_rows:
             self.notify("Run a successful Stockfish analysis first")
             return
-        report_text = format_move_report(self.analysis_rows)
-        label = Label(text=report_text, size_hint_y=None, color=TEXT,
-                      font_size="12sp", halign="left", valign="top")
-        label.bind(texture_size=lambda w, s: setattr(w, "height", s[1]))
-        label.bind(width=lambda w, value: setattr(w, "text_size", (value, None)))
-        scroll = ScrollView(do_scroll_x=True)
-        scroll.add_widget(label)
-        Popup(title="Move report", content=scroll, size_hint=(0.96, 0.82)).open()
+
+        from kivy.graphics import Color, RoundedRectangle
+
+        content = BoxLayout(
+            orientation="vertical",
+            spacing=dp(9),
+            padding=dp(10),
+            size_hint_y=None
+        )
+        content.bind(minimum_height=content.setter("height"))
+
+        # Report heading
+        heading = Label(
+            text="[b]MOVE-BY-MOVE REVIEW[/b]",
+            markup=True,
+            color=TEXT,
+            font_size="17sp",
+            size_hint_y=None,
+            height=dp(35)
+        )
+        content.add_widget(heading)
+
+        # Classification colours
+        class_colors = {
+            "Best": (0.25, 0.72, 0.43, 1),
+            "Excellent": (0.40, 0.72, 0.52, 1),
+            "Good": (0.55, 0.72, 0.42, 1),
+            "Inaccuracy": (0.88, 0.73, 0.28, 1),
+            "Mistake": (0.91, 0.48, 0.25, 1),
+            "Blunder": (0.85, 0.29, 0.29, 1)
+        }
+
+        def add_text(parent, text, color=TEXT, size=13,
+                     height=30, markup=False):
+            label = Label(
+                text=str(text),
+                color=color,
+                font_size=f"{size}sp",
+                markup=markup,
+                halign="left",
+                valign="middle",
+                size_hint_y=None,
+                height=dp(height)
+            )
+            label.bind(
+                size=lambda w, s: setattr(w, "text_size", s)
+            )
+            parent.add_widget(label)
+            return label
+
+        for row in self.analysis_rows:
+            ply = row["ply"]
+            move_number = (ply + 1) // 2
+            side = row["side"]
+            san = row["san"]
+            best = row.get("best", "—")
+            loss = row.get("loss", 0)
+            classification = row.get("classification", "Unknown")
+            evaluation = row.get("evaluation", 0.0)
+
+            # Individual move card
+            card = BoxLayout(
+                orientation="vertical",
+                spacing=dp(5),
+                padding=dp(11),
+                size_hint_y=None
+            )
+
+            card.bind(minimum_height=card.setter("height"))
+
+            with card.canvas.before:
+                Color(*PANEL)
+                background = RoundedRectangle(
+                    pos=card.pos,
+                    size=card.size,
+                    radius=[dp(11)]
+                )
+
+            card.bind(
+                pos=lambda w, p, bg=background: setattr(bg, "pos", p),
+                size=lambda w, s, bg=background: setattr(bg, "size", s)
+            )
+
+            # Move title
+            add_text(
+                card,
+                f"[b]Move {move_number} · {side}[/b]",
+                size=14,
+                height=27,
+                markup=True
+            )
+
+            # Classification
+            badge_color = class_colors.get(
+                classification, MUTED
+            )
+            add_text(
+                card,
+                f"[b]{classification.upper()}[/b]",
+                color=badge_color,
+                size=12,
+                height=24,
+                markup=True
+            )
+
+            # Played move
+            add_text(
+                card,
+                f"PLAYED MOVE     {san}",
+                size=14,
+                height=30
+            )
+
+            # Best alternative
+            add_text(
+                card,
+                f"ENGINE'S BEST   {best}",
+                color=(0.45, 0.82, 0.65, 1),
+                size=13,
+                height=28
+            )
+
+            # CPL and evaluation
+            add_text(
+                card,
+                f"Centipawn loss: {loss} cp",
+                color=MUTED,
+                size=12
+            )
+
+            try:
+                eval_text = f"{float(evaluation):+.2f}"
+            except (ValueError, TypeError):
+                eval_text = str(evaluation)
+
+            add_text(
+                card,
+                f"Position evaluation: {eval_text}",
+                color=TEXT,
+                size=12
+            )
+
+            content.add_widget(card)
+
+        scroll = ScrollView(
+            do_scroll_x=False,
+            do_scroll_y=True,
+            bar_width=dp(4)
+        )
+        scroll.add_widget(content)
+
+        popup = Popup(
+            title="Chess Game Review",
+            content=scroll,
+            size_hint=(0.96, 0.88),
+            auto_dismiss=True
+        )
+        popup.open()
 
     def notify(self, message):
         popup = Popup(title="Chess Review Lab", content=Label(text=str(message), color=TEXT),
