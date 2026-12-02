@@ -6,12 +6,14 @@ Stockfish is deliberately not bundled: an Android executable matching the
 phone's ABI must be supplied separately.
 """
 from __future__ import annotations
-
+import hashlib
 import os
 import shutil
 import threading
 from pathlib import Path
-
+import zipfile
+import urllib.request
+import stat
 import chess
 import chess.pgn
 import chess.engine
@@ -67,7 +69,7 @@ class ChessReviewApp(MDApp):
         self.analysis_rows = []
         self.eval_history = [0.0]
         self.analysis_running = False
-        self.engine_path = "/data/user/0/ru.iiec.pydroid3/app_HOME/stockfish/stockfish"
+        self.engine_path = ""
         self.piece_sheet_texture = None
         self._piece_textures = {}
 
@@ -86,7 +88,128 @@ class ChessReviewApp(MDApp):
         y = 256 if piece.color else 0
         self._piece_textures[key] = self.piece_sheet_texture.get_region(col * 256, y, 256, 256)
         return self._piece_textures[key]
-
+    def _is_armv7_elf(self, path):
+        try:
+            with open(path, "rb") as f:
+                header = f.read(20)
+    
+            return (
+                len(header) >= 20
+                and header[:4] == b"\x7fELF"
+                and header[4] == 1       # 32-bit ELF
+                and header[5] == 1       # Little-endian
+                and header[18:20] == b"\x28\x00"  # ARM
+            )
+        except OSError:
+            return False
+    
+    
+    def download_stockfish(self):
+        url = (
+            "https://github.com/llp-tarun/Chess-game-report-/"
+            "releases/download/v1.0-stockfish/"
+            "stockfish-android-armv7-neon-pie.zip"
+        )
+    
+        expected_sha256 = (
+            "3db4b9114fec100d1b8cb6caa0904ec3972082996d619db72c6192521f6e0a08"
+        )
+    
+        folder = os.path.join(self.user_data_dir, "stockfish")
+        os.makedirs(folder, exist_ok=True)
+    
+        engine_path = os.path.join(folder, "stockfish")
+        zip_path = os.path.join(folder, "stockfish.zip")
+        temp_zip = zip_path + ".part"
+    
+        # Reuse a previously downloaded, compatible engine.
+        if (
+            os.path.isfile(engine_path)
+            and self._is_armv7_elf(engine_path)
+        ):
+            os.chmod(
+                engine_path,
+                os.stat(engine_path).st_mode | stat.S_IXUSR
+            )
+            return engine_path
+    
+        try:
+            if os.path.exists(temp_zip):
+                os.remove(temp_zip)
+    
+            urllib.request.urlretrieve(url, temp_zip)
+    
+            # Verify the downloaded archive.
+            digest = hashlib.sha256()
+    
+            with open(temp_zip, "rb") as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    digest.update(chunk)
+    
+            if digest.hexdigest() != expected_sha256:
+                raise ValueError("Stockfish ZIP checksum does not match.")
+    
+            os.replace(temp_zip, zip_path)
+    
+            # Extract only entries that stay inside the Stockfish folder.
+            with zipfile.ZipFile(zip_path, "r") as archive:
+                for member in archive.infolist():
+                    destination = os.path.realpath(
+                        os.path.join(folder, member.filename)
+                    )
+    
+                    if not (
+                        destination == os.path.realpath(folder)
+                        or destination.startswith(
+                            os.path.realpath(folder) + os.sep
+                        )
+                    ):
+                        raise ValueError("Unsafe ZIP entry detected.")
+    
+                archive.extractall(folder)
+    
+            os.remove(zip_path)
+    
+            # Find the executable in the extracted files.
+            engine_path = None
+            
+            for root, dirs, files in os.walk(folder):
+                for filename in files:
+                    candidate = os.path.join(root, filename)
+            
+                    if (
+                        "stockfish" in filename.lower()
+                        and self._is_armv7_elf(candidate)
+                    ):
+                        engine_path = candidate
+                        break
+            
+                if engine_path is not None:
+                    break
+            
+            if engine_path is None:
+                raise FileNotFoundError(
+                    "No compatible 32-bit ARM Stockfish executable found."
+                )
+            
+            # Move executable to a predictable location.
+            standard_path = os.path.join(folder, "stockfish")
+            
+            if os.path.abspath(engine_path) != os.path.abspath(standard_path):
+                shutil.copy2(engine_path, standard_path)
+                engine_path = standard_path
+            
+            os.chmod(
+                engine_path,
+                os.stat(engine_path).st_mode | stat.S_IXUSR
+            )
+            
+            return engine_path
+    
+        except Exception:
+            if os.path.exists(temp_zip):
+                os.remove(temp_zip)
+            raise
     def build(self):
         self.title = "Chess Review Lab"
         self.theme_cls.theme_style = "Dark"
@@ -392,7 +515,8 @@ class ChessReviewApp(MDApp):
             self.analysis_label.text = "Game changed · run Analyze to refresh the review."
             self.best_move_label.text = "Best move: —"
             self.stats_label.text = "Game statistics: not analyzed yet"
-
+        if hasattr(self, "board_widget"):
+            self.board_widget.set_best_move(None)
     def update_best_move_arrow(self):
         # No analysis available
         if not self.analysis_rows:
@@ -420,10 +544,13 @@ class ChessReviewApp(MDApp):
         self.moves = []
         self.index = 0
         self.board = self.start_board.copy()
+    
         self.clear_analysis()
+    
         self.selected_square = None
         self.refresh()
-
+        self.update_best_move_arrow()
+        self.update_move_review()
     
     def choose_engine(self):
         layout = BoxLayout(
@@ -546,41 +673,92 @@ class ChessReviewApp(MDApp):
         popup.open()
         
     def find_engine(self):
-        candidates = [self.engine_path, os.environ.get("STOCKFISH_EXECUTABLE"),
-shutil.which("stockfish"), "/usr/bin/stockfish", "/usr/games/stockfish"]
+        downloaded_engine = os.path.join(
+            self.user_data_dir,
+            "stockfish",
+            "stockfish"
+        )
+    
+        candidates = [
+            self.engine_path,
+            os.environ.get("STOCKFISH_EXECUTABLE"),
+            downloaded_engine,
+            shutil.which("stockfish"),
+            "/usr/bin/stockfish",
+            "/usr/games/stockfish"
+        ]
+    
         for candidate in candidates:
-            if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            if (
+                candidate
+                and os.path.isfile(candidate)
+                and os.access(candidate, os.X_OK)
+            ):
                 return candidate
+    
         return None
-
     def analyze_game(self):
         if self.analysis_running:
             self.notify("Analysis is already running")
             return
+    
+        # Use a selected/system engine if available.
+        # If none is found, the worker will download Stockfish.
         path = self.find_engine()
-        if not path:
-            self.analysis_label.text = ("Stockfish not available. Add a runnable engine path.")
-            return
+    
         self.analysis_running = True
-        self.analysis_label.text = "Stockfish analyzing the game…"
-        self.best_move_label.text = "Best move: calculating…"
+        self.analysis_label.text = (
+            "Preparing Stockfish..." if not path
+            else "Stockfish analyzing the game..."
+        )
+        self.best_move_label.text = "Best move: calculating..."
+    
         snapshot = (self.start_board.copy(), list(self.moves))
-        threading.Thread(target=self._analyze_worker, args=(path, snapshot), daemon=True).start()
-
+    
+        threading.Thread(
+            target=self._analyze_worker,
+            args=(path, snapshot),
+            daemon=True
+        ).start()
     def _analyze_worker(self, path, snapshot):
         start, moves = snapshot
         engine = None
+    
         try:
-            engine = chess.engine.SimpleEngine.popen_uci(path, timeout=20)
-            result = analyze_position_sequence(engine, start, moves, depth=10)
+            # Download engine if it is not already available
+            if not path:
+                path = self.download_stockfish()
+    
+            if not path or not os.path.isfile(path):
+                raise FileNotFoundError("Stockfish engine not found.")
+    
+            # Launch Stockfish
+            engine = chess.engine.SimpleEngine.popen_uci(
+                path,
+                timeout=20
+            )
+    
+            # Analyse the game
+            result = analyze_position_sequence(
+                engine,
+                start,
+                moves,
+                depth=10
+            )
+    
         except Exception as exc:
             result = {"error": str(exc)}
+    
         finally:
             if engine is not None:
-                try: engine.quit()
-                except Exception: pass
-        Clock.schedule_once(lambda _dt: self._analysis_complete(result), 0)
-
+                try:
+                    engine.quit()
+                except Exception:
+                    pass
+    
+        Clock.schedule_once(
+            lambda _dt: self._analysis_complete(result), 0
+        )
     
     def _analysis_complete(self, result):
         self.analysis_running = False
