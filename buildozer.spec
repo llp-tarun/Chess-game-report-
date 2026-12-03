@@ -12,8 +12,8 @@ source.include_exts = py,kv,png,jpg,jpeg,atlas,ttf,otf,pgn,txt,json
 source.exclude_dirs = .git,.buildozer,bin,__pycache__,tests
 
 description = Analyze chess games with Stockfish, review every move, inspect the evaluation graph, and view game statistics.
-icon.filename = assets/icon/rook.png
-presplash.filename = /assets/icon/load.jpg
+icon.filename = assets/icon/Icon.png
+presplash.filename = /assets/icon/Loading.jpg
 orientation = portrait
 fullscreen = 0
 
