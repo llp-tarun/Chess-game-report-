@@ -25,7 +25,7 @@ android.permissions = INTERNET, READ_EXTERNAL_STORAGE, WRITE_EXTERNAL_STORAGE
 
 # Android 10 compatibility for the existing external-storage file chooser.
 # API 28 retains legacy external-storage behaviour on Android 10.
-android.api = 28
+android.api = 31
 android.minapi = 21
 android.ndk_api = 21
 
