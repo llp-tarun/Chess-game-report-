@@ -6,6 +6,9 @@ package.name = chessreviewlab
 package.domain = com.chessreviewlab
 version = 1.0.0
 
+android.accept_sdk_license = True
+android.skip_update = False
+
 # Keep main.py and the project modules in source.dir.
 source.dir = .
 source.include_exts = py,kv,png,jpg,jpeg,atlas,ttf,otf,pgn,txt,json
