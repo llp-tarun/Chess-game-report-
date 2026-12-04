@@ -218,9 +218,9 @@ class ChessReviewApp(MDApp):
                 for depth, title, caption in [
                     (8, "Quick · Depth 8", "Fast overview · best for a quick check"),
                     (12, "Standard · Depth 12", "Everyday review · recommended on phones"),
-                    (16, "Detailed · Depth 16", "More careful review · takes longer"),
-                    (20, "Deep · Depth 20", "Complex positions · significantly slower"),
-                    (24, "Very deep · Depth 24", "Maximum preset · use for critical positions"),
+                    (14, "Detailed · Depth 16", "More careful review · takes longer"),
+                    (17, "Deep · Depth 17", "significantly slower"),
+                    (20, "Very deep · Depth 24", "Maximum preset · use for critical positions"),
                 ]
             ],
         )
