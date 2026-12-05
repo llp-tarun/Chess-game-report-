@@ -69,3 +69,14 @@ def install():
         threading.excepthook = _thread_exception_hook
     _write("===== Chess Review Lab diagnostic session started =====")
     mark("Diagnostic logger installed")
+
+def read_report():
+    """Return the saved report and its location, or a helpful message."""
+    candidates = ([LOG_PATH] if LOG_PATH else []) + _candidate_paths()
+    for path in dict.fromkeys(p for p in candidates if p):
+        try:
+            with open(path, "r", encoding="utf-8") as stream:
+                return stream.read(), path
+        except (OSError, UnicodeError):
+            continue
+    return "No diagnostic log could be read. The app may not have been able to write to storage.", None
