@@ -50,29 +50,31 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
+          import re
           import buildozer.targets.android as android_target
 
           source = Path(android_target.__file__)
           content = source.read_text()
-          old = (
-              "            version = package_name.split(';')[1]\\n"
-              "            build_tools_versions.append(parse(version))"
+          pattern = re.compile(
+              r"(?m)^(?P<indent>[ \\t]*)build_tools_versions\\.append\\(parse\\((?P<value>[^)]+)\\)\\)$"
           )
-          new = (
-              "            version = package_name.split(';')[1]\\n"
-              "            parsed_version = parse(version)\\n"
-              "            if getattr(parsed_version, 'is_prerelease', False):\\n"
-              "                continue\\n"
-              "            build_tools_versions.append(parsed_version)"
+          match = pattern.search(content)
+          if not match:
+              print("Buildozer Android module:", source)
+              for number, line in enumerate(content.splitlines(), 1):
+                  if "build_tools_versions" in line or "build-tools;" in line:
+                      print(f"{number}: {line}")
+              raise SystemExit("Could not locate Buildozer's Build-Tools version collection line.")
+          indent = match.group("indent")
+          value = match.group("value")
+          replacement = (
+              f"{indent}parsed_build_tools_version = parse({value})\\n"
+              f"{indent}if getattr(parsed_build_tools_version, 'is_prerelease', False):\\n"
+              f"{indent}    continue\\n"
+              f"{indent}build_tools_versions.append(parsed_build_tools_version)"
           )
-          if old not in content:
-              raise SystemExit(
-                  "Could not find Buildozer's build-tools package parser in "
-                  + str(source)
-                  + "; refusing to continue with an unpatched selector."
-              )
-          source.write_text(content.replace(old, new, 1))
-          print("Patched _android_list_build_tools_versions to exclude preview releases:", source)
+          source.write_text(content[:match.start()] + replacement + content[match.end():])
+          print("Patched Buildozer to skip preview Build-Tools versions:", source)
           PY
 
       - name: Verify Android build configuration
