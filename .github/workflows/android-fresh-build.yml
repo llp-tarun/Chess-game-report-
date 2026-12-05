@@ -46,6 +46,30 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install buildozer cython==0.29.36
 
+      - name: Ignore preview Android Build-Tools releases
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import buildozer.targets.android as android_target
+
+          source = Path(android_target.__file__)
+          content = source.read_text()
+          old = "            version = parse(version_string)\\n            package_versions.append(version)"
+          new = (
+              "            version = parse(version_string)\\n"
+              "            if getattr(version, 'is_prerelease', False):\\n"
+              "                continue\\n"
+              "            package_versions.append(version)"
+          )
+          if old not in content:
+              raise SystemExit(
+                  "Could not safely patch Buildozer's build-tools version filter: "
+                  + str(source)
+              )
+          source.write_text(content.replace(old, new, 1))
+          print("Patched Buildozer to select stable SDK Build-Tools only:", source)
+          PY
+
       - name: Verify Android build configuration
         run: |
           grep -E '^(android.api|android.minapi|android.ndk_api|android.archs|requirements) *=' buildozer.spec
