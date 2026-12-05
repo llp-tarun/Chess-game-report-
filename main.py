@@ -6,7 +6,7 @@ and game statistics. Keep this file beside the project's other modules.
 """
 from __future__ import annotations
 
-from crash_diagnostics import install, mark, log_exception
+from crash_diagnostics import install, mark, log_exception, read_report
 
 install()
 mark("Loading application modules")
@@ -256,7 +256,7 @@ class ChessReviewApp(MDApp):
             ("Analyze", self.analyze_game), ("Engine", self.choose_engine),
             ("Move report", self.move_report), ("Import PGN", self.import_pgn),
             ("Paste PGN", self.paste_pgn), ("Copy PGN", self.copy_pgn),
-            ("Save PGN", self.save_pgn),
+            ("Save PGN", self.save_pgn), ("Diagnostics", self.show_diagnostics),
         ):
             actions.add_widget(md_button(text, action, 44))
         actions_card.add_widget(actions)
@@ -711,6 +711,34 @@ f"Black — Inaccuracy {counts['Black']['Inaccuracy']} · Mistake {counts['Black
         except (ValueError, TypeError): ev = str(row.get("evaluation", "—"))
         card.add_widget(md_label(f"Position evaluation: {ev}", 22))
         return card
+
+    def show_diagnostics(self):
+        """Show the startup/crash log so it can be copied on the phone."""
+        report, path = read_report()
+        if path:
+            heading = "Diagnostic report · " + path
+        else:
+            heading = "Diagnostic report · storage location unavailable"
+        layout = MDBoxLayout(orientation="vertical", padding=dp(10), spacing=dp(8))
+        layout.add_widget(md_label(heading, 42, MUTED, "Caption"))
+        editor = MDTextField(
+            text=report[-12000:],
+            multiline=True,
+            readonly=True,
+            size_hint_y=1,
+            mode="rectangle",
+        )
+        layout.add_widget(editor)
+        buttons = MDBoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+        popup = Popup(title="Diagnostics", content=layout, size_hint=(0.96, 0.9))
+        buttons.add_widget(md_button(
+            "Copy report",
+            lambda: (Clipboard.copy(report), self.notify("Diagnostic report copied.")),
+            44,
+        ))
+        buttons.add_widget(md_button("Close", popup.dismiss, 44, flat=True))
+        layout.add_widget(buttons)
+        popup.open()
 
     def show_about(self):
         text = ("Chess Review Lab\n\nA chess game review app built with KivyMD, "
