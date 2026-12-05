@@ -50,29 +50,29 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
-          import re
           import buildozer.targets.android as android_target
 
           source = Path(android_target.__file__)
           content = source.read_text()
-          pattern = re.compile(
-              r"(?m)^(?P<indent>\s*)version = parse\(version_string\)\n"
-              r"(?P=indent)package_versions\.append\(version\)$"
+          old = (
+              "            version = package_name.split(';')[1]\\n"
+              "            build_tools_versions.append(parse(version))"
           )
-          replacement = (
-              r"\g<indent>version = parse(version_string)\n"
-              r"\g<indent>if getattr(version, 'is_prerelease', False):\n"
-              r"\g<indent>    continue\n"
-              r"\g<indent>package_versions.append(version)"
+          new = (
+              "            version = package_name.split(';')[1]\\n"
+              "            parsed_version = parse(version)\\n"
+              "            if getattr(parsed_version, 'is_prerelease', False):\\n"
+              "                continue\\n"
+              "            build_tools_versions.append(parsed_version)"
           )
-          patched, count = pattern.subn(replacement, content, count=1)
-          if count != 1:
+          if old not in content:
               raise SystemExit(
-                  "Could not safely patch Buildozer's Build-Tools version selector in "
+                  "Could not find Buildozer's build-tools package parser in "
                   + str(source)
+                  + "; refusing to continue with an unpatched selector."
               )
-          source.write_text(patched)
-          print("Buildozer will ignore preview Build-Tools releases:", source)
+          source.write_text(content.replace(old, new, 1))
+          print("Patched _android_list_build_tools_versions to exclude preview releases:", source)
           PY
 
       - name: Verify Android build configuration
