@@ -51,8 +51,10 @@ jobs:
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-33" "build-tools;35.0.0"
-          test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
-          "$SDK_ROOT/build-tools/35.0.0/aidl" --version
+          AIDL="$SDK_ROOT/build-tools/35.0.0/aidl"
+          test -x "$AIDL"
+          "$AIDL" --help >/dev/null 2>&1
+          echo "AIDL executable is present and responds successfully."
 
       - name: Filter preview Build-Tools in Buildozer
         run: |
@@ -65,7 +67,7 @@ jobs:
           lines = source.read_text().splitlines()
           found = 0
           output = []
-          pattern = re.compile(r"^(?P<indent>\s*)build_tools_versions\.append\(parse\((?P<expr>.+)\)\)\s*$")
+          pattern = re.compile(r"^(?P<indent>\\s*)build_tools_versions\\.append\\(parse\\((?P<expr>.+)\\)\\)\\s*$")
           for line in lines:
               match = pattern.match(line)
               if not match:
@@ -82,7 +84,7 @@ jobs:
               ])
           if found != 1:
               raise SystemExit(f"Expected one Build-Tools selector in {source}; found {found}.")
-          source.write_text("\n".join(output) + "\n")
+          source.write_text("\\n".join(output) + "\\n")
           print(f"Filtered preview Build-Tools versions in {source}")
           PY
 
