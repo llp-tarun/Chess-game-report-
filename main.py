@@ -6,6 +6,11 @@ and game statistics. Keep this file beside the project's other modules.
 """
 from __future__ import annotations
 
+from crash_diagnostics import install, mark, log_exception
+
+install()
+mark("Loading application modules")
+
 import hashlib
 import os
 import shutil
@@ -15,10 +20,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+mark("Importing python-chess")
 import chess
 import chess.engine
 import chess.pgn
+mark("python-chess imported")
 
+mark("Importing Kivy and KivyMD")
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.core.image import Image as CoreImage
@@ -38,12 +46,14 @@ from kivymd.uix.menu import MDDropdownMenu
 from kivymd.uix.list import TwoLineListItem
 from kivymd.uix.textfield import MDTextField
 from kivymd.uix.toolbar import MDTopAppBar
+mark("KivyMD imported")
 
 from chess_review.chess_board import ChessBoard
 from chess_review.evaluation_graph import EvaluationGraph
 from analysis import analyze_position_sequence
 from game_review import parse_pgn, build_pgn
 from game_statistics import calculate_accuracy, summarize
+mark("Chess Review Lab modules imported")
 
 BASE = Path(__file__).resolve().parent
 PIECE_SHEET = BASE / "assets" / "pieces" / "pieces.png"
@@ -723,4 +733,9 @@ f"Black — Inaccuracy {counts['Black']['Inaccuracy']} · Mistake {counts['Black
 
 
 if __name__ == "__main__":
-    ChessReviewApp().run()
+    mark("Starting ChessReviewApp.run()")
+    try:
+        ChessReviewApp().run()
+    except BaseException:
+        log_exception("APPLICATION STARTUP OR RUNTIME FAILURE")
+        raise
