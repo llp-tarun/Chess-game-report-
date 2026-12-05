@@ -26,7 +26,7 @@ def _candidate_paths():
 def _write(message):
     global LOG_PATH
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    payload = f"[{stamp}] {message}\\n"
+    payload = f"[{stamp}] {message}\n"
     with _LOCK:
         candidates = ([LOG_PATH] if LOG_PATH else []) + _candidate_paths()
         for path in candidates:
@@ -50,7 +50,7 @@ def log_exception(context, exc_info=None):
     if exc_info is None:
         exc_info = sys.exc_info()
     details = "".join(traceback.format_exception(*exc_info))
-    _write(context + "\\n" + details)
+    _write(context + "\n" + details)
 
 def _exception_hook(exc_type, exc_value, exc_tb):
     log_exception("UNHANDLED PYTHON EXCEPTION", (exc_type, exc_value, exc_tb))
