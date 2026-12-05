@@ -50,24 +50,29 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
+          import re
           import buildozer.targets.android as android_target
 
           source = Path(android_target.__file__)
           content = source.read_text()
-          old = "            version = parse(version_string)\\n            package_versions.append(version)"
-          new = (
-              "            version = parse(version_string)\\n"
-              "            if getattr(version, 'is_prerelease', False):\\n"
-              "                continue\\n"
-              "            package_versions.append(version)"
+          pattern = re.compile(
+              r"(?m)^(?P<indent>\\s*)version = parse\\(version_string\\)\\n"
+              r"(?P=indent)package_versions\\.append\\(version\\)$"
           )
-          if old not in content:
+          replacement = (
+              r"\\g<indent>version = parse(version_string)\\n"
+              r"\\g<indent>if getattr(version, 'is_prerelease', False):\\n"
+              r"\\g<indent>    continue\\n"
+              r"\\g<indent>package_versions.append(version)"
+          )
+          patched, count = pattern.subn(replacement, content, count=1)
+          if count != 1:
               raise SystemExit(
-                  "Could not safely patch Buildozer's build-tools version filter: "
+                  "Could not safely patch Buildozer's Build-Tools version selector in "
                   + str(source)
               )
-          source.write_text(content.replace(old, new, 1))
-          print("Patched Buildozer to select stable SDK Build-Tools only:", source)
+          source.write_text(patched)
+          print("Buildozer will ignore preview Build-Tools releases:", source)
           PY
 
       - name: Verify Android build configuration
