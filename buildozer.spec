@@ -7,7 +7,7 @@ package.domain = com.chessreviewlab
 version = 1.0.0
 
 android.accept_sdk_license = True
-android.skip_update = False
+android.skip_update = True
 
 # Keep main.py and the project modules in source.dir.
 source.dir = .
