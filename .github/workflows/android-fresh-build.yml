@@ -56,14 +56,14 @@ jobs:
           source = Path(android_target.__file__)
           content = source.read_text()
           pattern = re.compile(
-              r"(?m)^(?P<indent>\\s*)version = parse\\(version_string\\)\\n"
-              r"(?P=indent)package_versions\\.append\\(version\\)$"
+              r"(?m)^(?P<indent>\s*)version = parse\(version_string\)\n"
+              r"(?P=indent)package_versions\.append\(version\)$"
           )
           replacement = (
-              r"\\g<indent>version = parse(version_string)\\n"
-              r"\\g<indent>if getattr(version, 'is_prerelease', False):\\n"
-              r"\\g<indent>    continue\\n"
-              r"\\g<indent>package_versions.append(version)"
+              r"\g<indent>version = parse(version_string)\n"
+              r"\g<indent>if getattr(version, 'is_prerelease', False):\n"
+              r"\g<indent>    continue\n"
+              r"\g<indent>package_versions.append(version)"
           )
           patched, count = pattern.subn(replacement, content, count=1)
           if count != 1:
