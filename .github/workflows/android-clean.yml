@@ -68,7 +68,7 @@ jobs:
           source = Path(android_target.__file__)
           original = source.read_text()
           pattern = re.compile(
-              r"^(?P<indent>\\s*)build_tools_versions\\.append\\(parse\\((?P<expr>.+)\\)\\)\\s*$",
+              r"^(?P<indent>\s*)build_tools_versions\.append\(parse\((?P<expr>.+)\)\)\s*$",
               re.MULTILINE,
           )
           matches = list(pattern.finditer(original))
@@ -80,8 +80,8 @@ jobs:
           indent = match.group("indent")
           expr = match.group("expr")
           replacement = (
-              f"{indent}parsed_build_tools_version = parse({expr})\\n"
-              f"{indent}if not parsed_build_tools_version.is_prerelease:\\n"
+              f"{indent}parsed_build_tools_version = parse({expr})\n"
+              f"{indent}if not parsed_build_tools_version.is_prerelease:\n"
               f"{indent}    build_tools_versions.append(parsed_build_tools_version)"
           )
           source.write_text(original[:match.start()] + replacement + original[match.end():])
