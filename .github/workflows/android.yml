@@ -1,4 +1,4 @@
-name: Build Chess Review Lab APK
+name: Build Chess Review Lab APK - Stable SDK
 
 on:
   workflow_dispatch:
@@ -6,10 +6,13 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-22.04
-
+    timeout-minutes: 90
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
@@ -28,23 +31,87 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            git zip unzip build-essential \
-            autoconf automake libtool pkg-config \
-            zlib1g-dev libncurses5-dev libncursesw5-dev \
-            cmake libffi-dev libssl-dev
+          sudo apt-get install -y git zip unzip curl build-essential autoconf automake libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev libltdl-dev
 
       - name: Install Buildozer
         run: |
-          pip install --upgrade pip
-          pip install buildozer cython==0.29.36
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install buildozer cython==0.29.36
+
+      - name: Install stable Android SDK
+        run: |
+          set -e
+          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/tools/bin"
+          curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-cmdline-tools.zip
+          mkdir -p /tmp/android-cmdline-tools
+          unzip -q /tmp/android-cmdline-tools.zip -d /tmp/android-cmdline-tools
+          mv /tmp/android-cmdline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+          ln -sfn "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
+          ln -sfn "$SDK_ROOT/cmdline-tools/latest/bin/avdmanager" "$SDK_ROOT/tools/bin/avdmanager"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-33" "build-tools;35.0.0"
+          AIDL="$SDK_ROOT/build-tools/35.0.0/aidl"
+          test -x "$AIDL"
+          "$AIDL" --help >/dev/null 2>&1 || test "$?" -eq 0
+          echo "AIDL executable is installed."
+
+      - name: Filter preview Build-Tools in Buildozer
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          import buildozer.targets.android as android_target
+
+          source = Path(android_target.__file__)
+          lines = source.read_text().splitlines()
+          found = 0
+          output = []
+          pattern = re.compile(r"^(?P<indent>\s*)build_tools_versions\.append\(parse\((?P<expr>.+)\)\)\s*$")
+          for line in lines:
+              match = pattern.match(line)
+              if not match:
+                  output.append(line)
+                  continue
+              found += 1
+              indent = match.group("indent")
+              expr = match.group("expr")
+              output.extend([
+                  f"{indent}parsed_build_tools_version = parse({expr})",
+                  f"{indent}if parsed_build_tools_version.is_prerelease:",
+                  f"{indent}    continue",
+                  f"{indent}build_tools_versions.append(parsed_build_tools_version)",
+              ])
+          if found != 1:
+              raise SystemExit(f"Expected one Build-Tools selector in {source}; found {found}.")
+          source.write_text("\n".join(output) + "\n")
+          print(f"Filtered preview Build-Tools versions in {source}")
+          PY
+
+      - name: Verify Android configuration
+        run: |
+          grep -q '^android.api *= *33' buildozer.spec
+          grep -q '^android.archs *= *armeabi-v7a' buildozer.spec
+          grep -q '^android.skip_update *= *True' buildozer.spec
 
       - name: Build APK
-        run: buildozer android debug
+        run: buildozer -v android debug
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Chess-Review-Lab-APK
+          name: Chess-Review-Lab-APK-Stable-SDK
           path: bin/*.apk
           if-no-files-found: error
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chess-Review-Lab-Build-Logs
+          path: .buildozer/android/platform/build-*/dists/**/build.log
+          if-no-files-found: ignore
