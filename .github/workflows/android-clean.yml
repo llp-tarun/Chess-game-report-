@@ -50,7 +50,17 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          set +e
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+
+          if [ "$sdk_status" -ne 0 ]; then
+            echo "SDK licence acceptance failed (exit code: $sdk_status)"
+            exit "$sdk_status"
+          fi
+
+          echo "Android SDK licences accepted successfully."
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-33" "build-tools;35.0.0"
           test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
           test -d "$SDK_ROOT/platforms/android-33"
