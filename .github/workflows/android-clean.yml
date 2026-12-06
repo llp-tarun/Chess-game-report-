@@ -41,7 +41,7 @@ jobs:
       - name: Install Android SDK and Build Tools
         shell: bash
         run: |
-          set -euo pipefail
+          set -eu
           SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
           mkdir -p "$SDK_ROOT/cmdline-tools" /tmp/android-cmdline-tools
           curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-cmdline-tools.zip
